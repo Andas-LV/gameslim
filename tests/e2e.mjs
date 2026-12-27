@@ -1,0 +1,46 @@
+// Drives the built app: node tests/e2e.mjs <profile dir> <folder to compress> <steam game name> <screenshot dir>
+import { _electron } from 'playwright-core'
+const [profile, folder, steam, shots] = process.argv.slice(2)
+const app = await _electron.launch({ executablePath: process.env.APP_EXE, args: [...(process.env.APP_EXE ? [] : ['.']), `--user-data-dir=${profile}`] })
+const page = await app.firstWindow()
+const problems = []
+page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
+page.on('pageerror', (e) => problems.push(String(e)))
+const shot = (n) => page.screenshot({ path: `${shots}/${n}.png` })
+const time = async (name, fn) => { const t = Date.now(); await fn(); console.log(name, ((Date.now() - t) / 1000).toFixed(1) + 's') }
+const log = async (n) => console.log(n, '|', (await page.locator('.verdict').innerText()).trim(), '|', (await page.locator('.figures').innerText()).replace(/\s+/g, ' '))
+try {
+  await page.waitForSelector('.row', { timeout: 20000 })
+  console.log('rows:', (await page.locator('.row-name').allInnerTexts()).join(', '))
+  await page.locator('.row-main', { hasText: steam }).click()
+  await shot('1-start')
+  await time('analyze steam', async () => { await page.locator('.ask .primary').click(); await page.waitForSelector('.modes', { timeout: 120000 }) })
+  await log(steam)
+  for (const l of await page.locator('.modes label').all()) console.log('  mode', (await l.innerText()).replace(/\s+/g, ' '))
+  await shot('2-analyzed')
+  const pick = async (p) => { await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }) }, p); await page.locator('.foot .secondary').first().click() }
+  await pick('C:\\Windows')
+  await page.waitForSelector('.notice'); console.log('system folder:', await page.locator('.notice').innerText()); await page.locator('.notice .link').click()
+  await pick(folder)
+  await page.waitForSelector('.ask .primary')
+  await time('analyze copy', async () => { await page.locator('.ask .primary').click(); await page.waitForSelector('.modes', { timeout: 60000 }) })
+  await page.locator('.modes label').nth(2).click()
+  await log('copy before')
+  await time('compress copy', async () => {
+    await page.locator('.actions .primary').click()
+    await page.waitForFunction(() => /\d+%/.test(document.querySelector('.verdict')?.textContent ?? ''), null, { timeout: 30000 })
+    await page.waitForTimeout(900); await shot('3-working')
+    await page.waitForSelector('.modes', { timeout: 90000 })
+  })
+  await log('copy after'); await page.waitForTimeout(600); await shot('4-compressed')
+  await time('restore copy', async () => { await page.locator('.actions .secondary').last().click(); await page.waitForSelector('.live', { timeout: 5000 }); await page.waitForSelector('.modes', { timeout: 60000 }) })
+  await log('copy restored')
+  await page.locator('.row-main', { hasText: steam }).click()
+  await page.locator('.row input').first().check()
+  await page.locator('.lang').click()
+  await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(600); await shot('5-dark-other-language')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 600)); await page.waitForTimeout(500); await shot('6-small')
+  console.log('overflow:', await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
+} catch (e) { console.log('FAILED', String(e).slice(0, 600)); await shot('error') }
+console.log('page errors:', JSON.stringify(problems))
+await app.close()
