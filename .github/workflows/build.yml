@@ -14,9 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: win }
-          - { os: macos-latest, name: mac }
-          - { os: ubuntu-latest, name: linux }
+          - { os: windows-latest, name: win, app: release/win-unpacked/GameSlim.exe }
+          - { os: macos-latest, name: mac, app: release/mac-universal/GameSlim.app/Contents/MacOS/GameSlim }
+          - { os: ubuntu-latest, name: linux, app: release/linux-unpacked/gameslim }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +35,15 @@ jobs:
       - if: matrix.name == 'linux'
         run: echo "TMPDIR=/tmp" >> "$GITHUB_ENV"
       - run: npm run dist:${{ matrix.name }}
+      # Opens the packaged app and goes through check, compress and restore.
+      - if: matrix.name != 'linux'
+        run: node tests/smoke.mjs ${{ matrix.app }} shots
+      - if: matrix.name == 'linux'
+        run: xvfb-run -a node tests/smoke.mjs ${{ matrix.app }} shots
+        env: { SMOKE_DIR: /mnt/btrfs, SMOKE_UNSUPPORTED_DIR: /home/runner }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'screenshots-${{ matrix.name }}', path: shots, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with:
           name: GameSlim-${{ matrix.name }}
@@ -51,7 +60,7 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: files, merge-multiple: true }
+        with: { path: files, pattern: GameSlim-*, merge-multiple: true }
       - run: gh release create "$GITHUB_REF_NAME" files/* --draft --generate-notes --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
