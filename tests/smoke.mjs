@@ -1,63 +1,128 @@
-// Opens the packaged app and walks the user's path: node tests/smoke.mjs <executable> <screenshot dir>
+// Opens the built app and walks the user's path: node tests/smoke.mjs <executable> <screenshot dir>
+// Windows talks to WebView2 directly, Linux goes through tauri-driver.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { _electron } from 'playwright-core'
+import { setTimeout as sleep } from 'node:timers/promises'
 
-const [exe, shots] = process.argv.slice(2)
+const [exeArg, shots] = process.argv.slice(2)
+const exe = resolve(exeArg)
 mkdirSync(shots, { recursive: true })
+
+const data = Buffer.from(Array.from({ length: 1_500_000 }, (_, i) => `entity ${i % 977} pos ${(i * 7919) % 100003}\n`).join(''))
 const work = mkdtempSync(join(process.env.SMOKE_DIR ?? tmpdir(), 'smoke-'))
 const game = join(work, 'Test Game')
 mkdirSync(game)
-const data = Buffer.from(Array.from({ length: 1_500_000 }, (_, i) => `entity ${i % 977} pos ${(i * 7919) % 100003}\n`).join(''))
 for (let i = 0; i < 4; i++) writeFileSync(join(game, `level${i}.dat`), data)
-
-const linux = process.platform === 'linux'
-const app = await _electron.launch({
-  executablePath: resolve(exe),
-  args: [`--user-data-dir=${mkdtempSync(join(tmpdir(), 'profile-'))}`, ...(linux ? ['--no-sandbox'] : [])]
-})
-const page = await app.firstWindow()
-page.setDefaultTimeout(60_000)
-const problems = []
-page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
-page.on('pageerror', (e) => problems.push(String(e)))
-const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`) })
-const add = async (path) => {
-  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }) }, path)
-  await page.locator('.foot .secondary').first().click()
-  await page.locator('.ask .primary').click()
+const folders = [game]
+if (process.env.SMOKE_UNSUPPORTED_DIR) {
+  const plain = mkdtempSync(join(process.env.SMOKE_UNSUPPORTED_DIR, 'Plain Disk-'))
+  writeFileSync(join(plain, 'a.dat'), data)
+  folders.push(plain)
 }
-const report = async (step) => console.log(step, '|', (await page.locator('.verdict').innerText()).trim(), '|', (await page.locator('.figures').innerText()).replace(/\s+/g, ' '))
-try {
-  await page.waitForSelector('.foot')
-  if (process.env.SMOKE_UNSUPPORTED_DIR) {
-    const other = mkdtempSync(join(process.env.SMOKE_UNSUPPORTED_DIR, 'plain-'))
-    writeFileSync(join(other, 'a.dat'), data)
-    await add(other)
-    await page.waitForSelector('.ask h2 + p')
-    await page.waitForFunction(() => !document.querySelector('.ask .primary') && document.querySelector('.ask'))
-    console.log('unsupported disk |', (await page.locator('.ask').innerText()).replace(/\s+/g, ' '))
-    await shot('0-unsupported')
+// The folder dialog belongs to the system, so the folders are listed in the settings instead.
+const settings = mkdtempSync(join(tmpdir(), 'gameslim-data-'))
+writeFileSync(join(settings, 'gameslim.json'), JSON.stringify({ folders, lang: process.env.SMOKE_LANG ?? 'en' }))
+const env = { ...process.env, GAMESLIM_DATA_DIR: settings }
+
+async function windows() {
+  const { chromium } = await import('playwright-core')
+  const port = 9333
+  const app = spawn(exe, { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: join(settings, 'webview') }, stdio: 'inherit' })
+  let browser
+  for (let i = 0; !browser; i++) {
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(async (e) => { if (i > 60) throw e; await sleep(500) })
   }
-  await add(game)
-  await page.waitForSelector('.modes')
+  const page = browser.contexts()[0].pages()[0]
+  if (process.env.SMOKE_DARK) await page.emulateMedia({ colorScheme: 'dark' })
+  return {
+    run: (js) => page.evaluate(js),
+    shot: (name) => page.screenshot({ path: join(shots, `${name}.png`) }),
+    close: async () => { await browser.close(); app.kill() }
+  }
+}
+
+async function linux() {
+  const driver = spawn('tauri-driver', [], { env, stdio: 'inherit' })
+  const send = async (method, path, body) => {
+    const r = await (await fetch(`http://127.0.0.1:4444${path}`, { method, body: body && JSON.stringify(body) })).json()
+    if (r.value?.error) throw new Error(`${r.value.error}: ${r.value.message}`)
+    return r.value
+  }
+  let session
+  for (let i = 0; !session; i++) {
+    session = await send('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: exe } } } }).catch(async (e) => { if (i > 30) throw e; await sleep(1000) })
+  }
+  const base = `/session/${session.sessionId}`
+  return {
+    run: (js) => send('POST', `${base}/execute/sync`, { script: `return ${js}`, args: [] }),
+    shot: async (name) => writeFileSync(join(shots, `${name}.png`), Buffer.from(await send('GET', `${base}/screenshot`), 'base64')),
+    close: async () => { await send('DELETE', base).catch(() => {}); driver.kill() }
+  }
+}
+
+const app = await (process.platform === 'win32' ? windows() : linux())
+const until = async (what, js, seconds = 60) => {
+  for (let i = 0; i < seconds * 5; i++) {
+    if (await app.run(js)) return
+    await sleep(200)
+  }
+  throw new Error(`waited for: ${what}`)
+}
+const has = (css) => `!!document.querySelector(${JSON.stringify(css)})`
+const click = (css) => app.run(`(document.querySelector(${JSON.stringify(css)}).click(), true)`)
+const text = async (css) => (await app.run(`document.querySelector(${JSON.stringify(css)}).innerText`)).replace(/\s+/g, ' ').trim()
+const open = async (name) => {
+  await until(name, `[...document.querySelectorAll('.row-main')].some((r) => r.innerText.includes(${JSON.stringify(name)}))`)
+  await app.run(`([...document.querySelectorAll('.row-main')].find((r) => r.innerText.includes(${JSON.stringify(name)})).click(), true)`)
+}
+// The bar moves for a moment after a change.
+const report = async (step) => {
+  await sleep(700)
+  console.log(step, '|', await text('.verdict'), '|', await text('.figures'))
+}
+const unchanged = () => { for (let i = 0; i < 4; i++) assert(readFileSync(join(game, `level${i}.dat`)).equals(data), 'content changed') }
+
+try {
+  await until('the list of games', has('.row-name'))
+  console.log('games |', await app.run(`[...document.querySelectorAll('.row-name')].map((n) => n.innerText).join(', ')`))
+  // Real games are only read here.
+  for (const name of process.env.SMOKE_READ?.split(';') ?? []) {
+    await open(name)
+    await until('covers', `[...document.images].every((i) => i.complete && i.naturalWidth > 0)`, 10)
+    await click('.ask .primary')
+    await until('estimate', has('.modes'))
+    await report(name)
+    await app.shot(name)
+  }
+  if (folders[1]) {
+    await open('Plain Disk')
+    await click('.ask .primary')
+    await until('explanation', `!document.querySelector('.live') && !document.querySelector('.ask .primary') && !!document.querySelector('.ask h2')`)
+    console.log('unsupported disk |', await text('.ask'))
+    await app.shot('unsupported')
+  }
+  await open('Test Game')
+  await click('.ask .primary')
+  await until('estimate', has('.modes'))
   await report('checked')
-  await shot('1-checked')
-  await page.locator('.actions .primary').click()
-  await page.locator('.actions .secondary').nth(1).waitFor()
+  await app.shot('checked')
+  await click('.actions .primary')
+  await until('compressed', has('.actions .secondary + .secondary'))
   await report('compressed')
-  await shot('2-compressed')
-  for (let i = 0; i < 4; i++) assert(readFileSync(join(game, `level${i}.dat`)).equals(data), 'content changed')
-  await page.locator('.actions .secondary').last().click()
-  await page.locator('.actions .primary').waitFor()
+  await app.shot('compressed')
+  unchanged()
+  await click('.actions .secondary + .secondary')
+  await until('restored', has('.actions .primary'))
   await report('restored')
-  for (let i = 0; i < 4; i++) assert(readFileSync(join(game, `level${i}.dat`)).equals(data), 'content changed')
-  assert.deepEqual(problems, [])
+  unchanged()
 } catch (e) {
-  await shot('error')
+  await app.shot('error').catch(() => {})
   throw e
 } finally {
   await app.close()
+  await sleep(1000)
+  for (const dir of [work, settings, ...folders.slice(1)]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
 }

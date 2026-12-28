@@ -8,39 +8,62 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: win, app: release/win-unpacked/GameSlim.exe }
-          - { os: macos-latest, name: mac, app: release/mac-universal/GameSlim.app/Contents/MacOS/GameSlim }
-          - { os: ubuntu-latest, name: linux, app: release/linux-unpacked/gameslim }
+          - { os: windows-latest, name: windows, app: src-tauri/target/release/gameslim.exe }
+          - { os: macos-latest, name: macos, args: --target universal-apple-darwin, targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+          # The oldest supported Ubuntu: programs built there also run on newer systems.
+          - { os: ubuntu-22.04, name: linux, app: src-tauri/target/release/gameslim }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npm run typecheck
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: '${{ matrix.targets }}', components: 'clippy, rustfmt' }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
       # The tests compress real files, so Linux needs a Btrfs disk to work on.
       - if: matrix.name == 'linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y btrfs-progs
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf webkit2gtk-driver xvfb btrfs-progs
           truncate -s 3G /tmp/btrfs.img && mkfs.btrfs -q /tmp/btrfs.img
-          sudo mkdir /mnt/btrfs && sudo mount -o loop /tmp/btrfs.img /mnt/btrfs
-          sudo chown "$USER" /mnt/btrfs && echo "TMPDIR=/mnt/btrfs" >> "$GITHUB_ENV"
-      - run: npm test
-      - if: matrix.name == 'linux'
-        run: echo "TMPDIR=/tmp" >> "$GITHUB_ENV"
-      - run: npm run dist:${{ matrix.name }}
-      # Opens the packaged app and goes through check, compress and restore.
-      - if: matrix.name != 'linux'
+          sudo mkdir /mnt/btrfs && sudo mount -o loop /tmp/btrfs.img /mnt/btrfs && sudo chown "$USER" /mnt/btrfs
+      - run: npm ci
+      - run: npm run build:web
+      - run: cargo fmt --all --check --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export TMPDIR=/mnt/btrfs; fi
+          npm test
+        env: { REQUIRE_COMPRESSION: '1' }
+      - run: npm run build -- ${{ matrix.args }}
+      # Opens the built app and goes through check, compress and restore.
+      - if: matrix.name == 'windows'
         run: node tests/smoke.mjs ${{ matrix.app }} shots
       - if: matrix.name == 'linux'
-        run: xvfb-run -a node tests/smoke.mjs ${{ matrix.app }} shots
+        run: |
+          cargo install tauri-driver --locked
+          xvfb-run -a node tests/smoke.mjs ${{ matrix.app }} shots
         env: { SMOKE_DIR: /mnt/btrfs, SMOKE_UNSUPPORTED_DIR: /home/runner }
+      # macOS has no driver for its web view: check the signature, the start and a screenshot.
+      - if: matrix.name == 'macos'
+        run: |
+          mkdir -p shots
+          APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/GameSlim.app
+          codesign --verify --deep --strict "$APP"
+          lipo -archs "$APP/Contents/MacOS/gameslim"
+          "$APP/Contents/MacOS/gameslim" & PID=$!
+          sleep 8; screencapture -x shots/window.png; kill $PID
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'screenshots-${{ matrix.name }}', path: shots, if-no-files-found: ignore }
@@ -49,9 +72,11 @@ jobs:
           name: GameSlim-${{ matrix.name }}
           if-no-files-found: error
           path: |
-            release/*.exe
-            release/*.dmg
-            release/*.AppImage
+            src-tauri/target/**/bundle/nsis/*.exe
+            src-tauri/target/**/bundle/dmg/*.dmg
+            src-tauri/target/**/bundle/appimage/*.AppImage
+            src-tauri/target/**/bundle/deb/*.deb
+            src-tauri/target/**/bundle/rpm/*.rpm
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -61,6 +86,6 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: files, pattern: GameSlim-*, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --generate-notes --repo "$GITHUB_REPOSITORY"
+      - run: find files -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --draft --generate-notes --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

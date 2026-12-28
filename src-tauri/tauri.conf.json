@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GameSlim",
+  "version": "2.0.0",
+  "identifier": "io.github.andaslv.gameslim",
+  "build": {
+    "beforeDevCommand": "npm run dev:web",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "GameSlim",
+        "width": 1120,
+        "height": 760,
+        "minWidth": 900,
+        "minHeight": 600,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: cover: http://cover.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "appimage", "deb", "rpm"],
+    "publisher": "Andas-LV",
+    "copyright": "Copyright (c) 2026 Andas-LV",
+    "license": "MIT",
+    "category": "Utility",
+    "shortDescription": "Compress installed games in place",
+    "longDescription": "Shows how much disk space a game can give back, then compresses it in place.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "windows": { "nsis": { "languages": ["English", "Russian"] } },
+    "macOS": { "minimumSystemVersion": "12.0", "signingIdentity": "-" },
+    "linux": { "deb": { "recommends": ["btrfs-progs"] }, "rpm": { "recommends": ["btrfs-progs"] } }
+  }
+}

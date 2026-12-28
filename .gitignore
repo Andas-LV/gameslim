@@ -1,5 +1,7 @@
 node_modules
-out
+dist
 release
-*.log
 shots
+src-tauri/target
+src-tauri/gen
+*.log
