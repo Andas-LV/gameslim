@@ -48,8 +48,13 @@ jobs:
         env: { REQUIRE_COMPRESSION: '1' }
       - run: npm run build -- ${{ matrix.args }}
       # Opens the built app and goes through check, compress and restore.
+      # The runner is an administrator, and then WebView2 takes the debugging port only from this policy.
       - if: matrix.name == 'windows'
-        run: node tests/smoke.mjs ${{ matrix.app }} shots
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key 'gameslim.exe' '--remote-debugging-port=9333'
+          node tests/smoke.mjs ${{ matrix.app }} shots
       - if: matrix.name == 'linux'
         run: |
           cargo install tauri-driver --locked
@@ -59,7 +64,8 @@ jobs:
       - if: matrix.name == 'macos'
         run: |
           mkdir -p shots
-          APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/GameSlim.app
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          APP=/tmp/dmg/GameSlim.app
           codesign --verify --deep --strict "$APP"
           lipo -archs "$APP/Contents/MacOS/gameslim"
           "$APP/Contents/MacOS/gameslim" & PID=$!
