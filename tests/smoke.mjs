@@ -35,7 +35,12 @@ async function windows() {
   for (let i = 0; !browser; i++) {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(async (e) => { if (i > 60) throw e; await sleep(500) })
   }
-  const page = browser.contexts()[0].pages()[0]
+  // The port can open before the window does.
+  let page
+  for (let i = 0; !(page = browser.contexts()[0]?.pages()[0]); i++) {
+    if (i > 60) throw new Error('the window did not open')
+    await sleep(500)
+  }
   if (process.env.SMOKE_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   return {
     run: (js) => page.evaluate(js),
