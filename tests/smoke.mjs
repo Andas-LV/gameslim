@@ -131,5 +131,8 @@ try {
 } finally {
   await app.close()
   await sleep(1000)
-  for (const dir of [work, settings, ...folders.slice(1)]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+  // The web view can hold its files for a while after the app is gone; that says nothing about the app.
+  for (const dir of [work, settings, ...folders.slice(1)]) {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }) } catch (e) { console.warn('left behind:', e.message) }
+  }
 }
