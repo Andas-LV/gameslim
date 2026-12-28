@@ -1,16 +1,16 @@
 :root {
   color-scheme: dark;
   /* The window is see-through: the system blurs what is behind it, these layers tint it. */
-  --bg: rgb(8 16 12 / .64); --panel: rgb(8 18 13 / .42); --card: rgb(214 255 232 / .06); --field: rgb(0 0 0 / .28);
-  --line: rgb(214 255 232 / .14); --ink: #eef7f1; --soft: #a9bdb1;
-  --solid: #dcebe2; --act: #2fce7f; --act-hover: #52dd98; --act-ink: #03140b; --gain: #56e09b;
-  --active: rgb(47 206 127 / .2); --hover: rgb(214 255 232 / .08);
+  --bg: rgb(8 12 20 / .64); --panel: rgb(8 13 24 / .42); --card: rgb(214 230 255 / .06); --field: rgb(0 0 0 / .28);
+  --line: rgb(214 230 255 / .14); --ink: #eef3fb; --soft: #a9b6ca;
+  --solid: #dce6f5; --act: #1f6feb; --act-hover: #1a5fd0; --act-ink: #ffffff; --gain: #79b1ff;
+  --active: rgb(47 125 246 / .26); --hover: rgb(214 230 255 / .08);
   font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
   color: var(--ink);
 }
 /* Linux has no blur behind windows, and some people turn transparency off. */
-:root.opaque { --bg: #0b1410; --panel: #101c16; }
-@media (prefers-reduced-transparency: reduce) { :root { --bg: #0b1410; --panel: #101c16; } }
+:root.opaque { --bg: #0b111c; --panel: #101927; }
+@media (prefers-reduced-transparency: reduce) { :root { --bg: #0b111c; --panel: #101927; } }
 * { box-sizing: border-box; margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -107,5 +107,5 @@ progress:indeterminate { background: linear-gradient(90deg, var(--line) 30%, var
 progress:indeterminate::-webkit-progress-bar { background: transparent; }
 @keyframes slide { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 /* The open list is drawn by the system on its own solid background. */
-option { background: #14211a; color: var(--ink); }
+option { background: #141e2e; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
