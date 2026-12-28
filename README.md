@@ -4,11 +4,11 @@
 
 Показывает, сколько места на диске может вернуть игра, и сжимает её на месте. Игра продолжает запускаться как обычно: система распаковывает файлы при чтении.
 
-*GameSlim shows how much disk space an installed game can give back, then compresses it in place using what the operating system already offers. Windows, macOS and Linux; interface in English and Russian.*
+*GameSlim shows how much disk space an installed game can give back, then compresses it in place using what the operating system already offers. Windows, macOS and Linux; interface in English and Russian. [Download](https://gameslim.pages.dev).*
 
 ## Установка
 
-Скачайте файл для своей системы со страницы [Releases](https://github.com/Andas-LV/gameslim-core/releases/latest).
+Скачайте программу на сайте **[gameslim.pages.dev](https://gameslim.pages.dev)**. Все файлы есть и на странице [Releases](https://github.com/Andas-LV/gameslim-core/releases/latest).
 
 - **Windows:** `GameSlim_…_x64-setup.exe`. Если появится синее окно SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае».
 - **macOS 12 и новее:** `GameSlim_…_universal.dmg`. Перетащите программу в «Программы» и попробуйте открыть. Когда система откажет, зайдите в «Системные настройки» → «Конфиденциальность и безопасность» и нажмите «Все равно открыть».
