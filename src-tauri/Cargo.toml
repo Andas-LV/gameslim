@@ -3,7 +3,7 @@ members = ["engine"]
 
 [package]
 name = "gameslim"
-version = "2.1.0"
+version = "2.2.0"
 description = "Shows how much disk space a game can give back, then compresses it in place"
 authors = ["Andas-LV"]
 license = "MIT"
