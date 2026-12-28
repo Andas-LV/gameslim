@@ -4,7 +4,7 @@
 
 Показывает, сколько места на диске может вернуть игра, и сжимает её на месте. Игра продолжает запускаться как обычно: система распаковывает файлы при чтении.
 
-*GameSlim shows how much disk space an installed game can give back, then compresses it in place using what the operating system already offers. Windows, macOS and Linux; interface in English and Russian. [Download](https://gameslim.pages.dev).*
+*GameSlim shows how much disk space an installed game can give back, then compresses it in place using what the operating system already offers. Windows, macOS and Linux; interface in English and Russian. [Download](https://gameslim.pages.dev/en/).*
 
 ## Установка
 
