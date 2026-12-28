@@ -1,0 +1,59 @@
+# Builds the Microsoft Store package, installs it with a throwaway certificate and compresses files from inside it.
+name: store
+on:
+  push:
+    branches: [store-package]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npm run build -- --no-bundle
+      - run: ./src-tauri/msix/pack.ps1 -Exe src-tauri/target/release/gameslim.exe -Out GameSlim.msix
+      # Signs a copy: the Store wants the package without a signature.
+      - name: Install a signed copy
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item GameSlim.msix signed.msix
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GameSlim Test' -CertStoreLocation Cert:\CurrentUser\My
+          Export-Certificate $cert -FilePath test.cer | Out-Null
+          Import-Certificate test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          & $tool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint signed.msix
+          if ($LASTEXITCODE) { throw 'signing failed' }
+          Import-Module Appx -UseWindowsPowerShell
+          Add-AppxPackage signed.msix
+          Get-AppxPackage GameSlim.Test | Format-List Name, Version, SignatureKind, InstallLocation, Status
+      - name: Check, compress and restore from inside the package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key 'gameslim.exe' '--remote-debugging-port=9333'
+          $test = Start-Process node "tests/smoke.mjs $env:LOCALAPPDATA\Microsoft\WindowsApps\gameslim.exe shots" -NoNewWindow -PassThru
+          $null = $test.Handle
+          $path = $null
+          while (-not $test.HasExited) {
+            $path = $path ?? (Get-Process gameslim -ErrorAction Ignore | Select-Object -First 1).Path
+            Start-Sleep -Milliseconds 300
+          }
+          "The app ran from: $path"
+          if ($test.ExitCode) { throw 'the test failed' }
+          if ($path -notlike '*\WindowsApps\GameSlim.Test_*') { throw 'the app did not run from the package' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: store-screenshots, path: shots, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: store-package, path: GameSlim.msix }
