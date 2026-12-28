@@ -41,6 +41,8 @@ async function windows() {
     if (i > 60) throw new Error('the window did not open')
     await sleep(500)
   }
+  // It starts blank and then moves to the app, which would break a script running at that moment.
+  await page.waitForURL(/tauri\.localhost/)
   if (process.env.SMOKE_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   return {
     run: (js) => page.evaluate(js),
