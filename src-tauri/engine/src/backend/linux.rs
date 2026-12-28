@@ -1,6 +1,12 @@
 //! Btrfs zstd compression through `btrfs filesystem defragment`.
 
-use std::{ffi::OsStr, fs::File, io, io::Read, path::Path};
+use std::{
+    ffi::OsStr,
+    fs::{self, File, Permissions},
+    io::{self, Read},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+};
 
 use super::copy::{file_system_info, replace_all, tool};
 pub use super::copy::{free_space, size_on_disk};
@@ -17,12 +23,24 @@ pub const BATCH_FILES: usize = 100;
 const BTRFS: u32 = 0x9123_683E;
 
 pub fn compress(files: &[FileInfo], _mode: ModeId) -> u64 {
-    let flags = ["filesystem", "defragment", "-f", "-czstd"].map(OsStr::new);
-    if tool("btrfs", flags.into_iter().chain(files.iter().map(|f| f.path.as_os_str()))).is_ok() {
-        return 0;
+    // Btrfs only packs files that the user may write to, so read-only ones are opened up for a moment.
+    let mut locked = Vec::new();
+    for file in files {
+        if let Ok(meta) = fs::metadata(&file.path) {
+            let mode = meta.permissions().mode();
+            if mode & 0o200 == 0 && fs::set_permissions(&file.path, Permissions::from_mode(mode | 0o200)).is_ok() {
+                locked.push((&file.path, meta.permissions()));
+            }
+        }
     }
+    let flags = ["filesystem", "defragment", "-f", "-czstd"].map(OsStr::new);
+    let done = tool("btrfs", flags.into_iter().chain(files.iter().map(|f| f.path.as_os_str()))).is_ok();
     // The tool does not say which file it could not open.
-    files.iter().filter(|f| File::options().read(true).write(true).open(&f.path).is_err()).count() as u64
+    let failed = if done { 0 } else { files.iter().filter(|f| File::options().read(true).write(true).open(&f.path).is_err()).count() };
+    for (path, permissions) in locked {
+        let _ = fs::set_permissions(path, permissions);
+    }
+    failed as u64
 }
 
 pub fn restore(files: &[FileInfo]) -> u64 {
