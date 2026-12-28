@@ -24,16 +24,16 @@ jobs:
       - run: ./src-tauri/msix/pack.ps1 -Exe src-tauri/target/release/gameslim.exe -Out GameSlim.msix
       # Signs a copy: the Store wants the package without a signature.
       - name: Install a signed copy
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           Copy-Item GameSlim.msix signed.msix
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GameSlim Test' -CertStoreLocation Cert:\CurrentUser\My
-          Export-Certificate $cert -FilePath test.cer | Out-Null
-          Import-Certificate test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Export-Certificate -Cert $cert -FilePath test.cer | Out-Null
+          Import-Certificate -FilePath test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
           & $tool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint signed.msix
           if ($LASTEXITCODE) { throw 'signing failed' }
-          Import-Module Appx -UseWindowsPowerShell
           Add-AppxPackage signed.msix
           Get-AppxPackage GameSlim.Test | Format-List Name, Version, SignatureKind, InstallLocation, Status
       - name: Check, compress and restore from inside the package
