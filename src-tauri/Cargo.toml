@@ -3,7 +3,7 @@ members = ["engine"]
 
 [package]
 name = "gameslim"
-version = "2.0.0"
+version = "2.1.0"
 description = "Shows how much disk space a game can give back, then compresses it in place"
 authors = ["Andas-LV"]
 license = "MIT"
@@ -18,7 +18,7 @@ tauri-build = { version = "2", features = [] }
 gameslim-engine = { path = "engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
