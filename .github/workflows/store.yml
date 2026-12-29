@@ -18,7 +18,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, cache-on-failure: true }
       - run: npm ci
       - run: npm run build -- --no-bundle
       - run: ./src-tauri/msix/pack.ps1 -Exe src-tauri/target/release/gameslim.exe -Out GameSlim.msix

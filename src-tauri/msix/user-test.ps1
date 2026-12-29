@@ -3,14 +3,14 @@ param([string]$Node, [string]$Steam)
 $ErrorActionPreference = 'Stop'
 trap { "FAILED: $_"; exit 1 }
 # The process starts with the environment of the administrator who created the user.
-$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+$user = [Security.Principal.WindowsIdentity]::GetCurrent()
+$env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($user.User.Value)").ProfileImagePath
+$env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"
+$env:APPDATA = "$env:USERPROFILE\AppData\Roaming"
 $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
 New-Item -ItemType Directory $env:TEMP -Force | Out-Null
 
-$user = [Security.Principal.WindowsIdentity]::GetCurrent()
-"User $($user.Name)"
+"User $($user.Name), profile $env:USERPROFILE"
 if (([Security.Principal.WindowsPrincipal]$user).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'the test user is an administrator' }
 
 Add-AppxPackage signed.msix
