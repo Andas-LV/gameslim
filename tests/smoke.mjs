@@ -12,11 +12,19 @@ const exe = resolve(exeArg)
 mkdirSync(shots, { recursive: true })
 
 const data = Buffer.from(Array.from({ length: 1_500_000 }, (_, i) => `entity ${i % 977} pos ${(i * 7919) % 100003}\n`).join(''))
+// SMOKE_STEAM names Steam libraries prepared for the test: the first gets the game, the others one more each.
+// The app then finds the games itself and keeps its settings where it does for everyone, so never use it on your own computer.
+const steam = process.env.SMOKE_STEAM?.split(';')
 const work = mkdtempSync(join(process.env.SMOKE_DIR ?? tmpdir(), 'smoke-'))
-const game = join(work, 'Test Game')
-mkdirSync(game)
+const game = steam ? join(steam[0], 'steamapps', 'common', 'Test Game') : join(work, 'Test Game')
+mkdirSync(game, { recursive: true })
+steam?.forEach((library, i) => {
+  const name = i ? `Other Game ${i}` : 'Test Game'
+  mkdirSync(join(library, 'steamapps', 'common', name), { recursive: true })
+  writeFileSync(join(library, 'steamapps', `appmanifest_${900001 + i}.acf`), `"AppState"\n{\n\t"appid"\t"${900001 + i}"\n\t"name"\t"${name}"\n\t"StateFlags"\t"4"\n\t"installdir"\t"${name}"\n\t"buildid"\t"1"\n}\n`)
+})
 for (let i = 0; i < 4; i++) writeFileSync(join(game, `level${i}.dat`), data)
-const folders = [game]
+const folders = steam ? [] : [game]
 if (process.env.SMOKE_UNSUPPORTED_DIR) {
   const plain = mkdtempSync(join(process.env.SMOKE_UNSUPPORTED_DIR, 'Plain Disk-'))
   writeFileSync(join(plain, 'a.dat'), data)
@@ -25,12 +33,12 @@ if (process.env.SMOKE_UNSUPPORTED_DIR) {
 // The folder dialog belongs to the system, so the folders are listed in the settings instead.
 const settings = mkdtempSync(join(tmpdir(), 'gameslim-data-'))
 writeFileSync(join(settings, 'gameslim.json'), JSON.stringify({ folders, lang: process.env.SMOKE_LANG ?? 'en' }))
-const env = { ...process.env, GAMESLIM_DATA_DIR: settings }
+const env = steam ? process.env : { ...process.env, GAMESLIM_DATA_DIR: settings }
 
 async function windows() {
   const { chromium } = await import('playwright-core')
   const port = 9333
-  const app = spawn(exe, { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: join(settings, 'webview') }, stdio: 'inherit' })
+  const app = spawn(exe, { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...(!steam && { WEBVIEW2_USER_DATA_FOLDER: join(settings, 'webview') }) }, stdio: 'inherit' })
   let browser
   for (let i = 0; !browser; i++) {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(async (e) => { if (i > 60) throw e; await sleep(500) })
@@ -95,6 +103,13 @@ const unchanged = () => { for (let i = 0; i < 4; i++) assert(readFileSync(join(g
 try {
   await until('the list of games', has('.row-name'))
   console.log('games |', await app.run(`[...document.querySelectorAll('.row-name')].map((n) => n.innerText).join(', ')`))
+  if (steam) {
+    for (let i = 1; i < steam.length; i++) await open(`Other Game ${i}`)
+    await open('Test Game')
+    assert.equal((await text('.path')).toLowerCase(), game.toLowerCase())
+    await until('the cover', `document.querySelector('.head img')?.naturalWidth > 0`, 10)
+    console.log('steam |', await text('.path'))
+  }
   // Real games are only read here.
   for (const name of process.env.SMOKE_READ?.split(';') ?? []) {
     await open(name)

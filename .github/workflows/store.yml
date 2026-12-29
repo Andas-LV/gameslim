@@ -52,6 +52,58 @@ jobs:
           "The app ran from: $path"
           if ($test.ExitCode) { throw 'the test failed' }
           if ($path -notlike '*\WindowsApps\fifth-page.GameSlim_*') { throw 'the app did not run from the package' }
+      # The runner is an administrator; most people start the app without those rights and have Steam in Program Files.
+      - name: The same without administrator rights, with games of a Steam library
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $steam = "${env:ProgramFiles(x86)}\Steam"
+          $library = 'D:\SteamLibrary'
+          New-Item -ItemType Directory "$steam\steamapps", "$steam\appcache\librarycache\900001", "$library\steamapps" | Out-Null
+          Copy-Item public/logo.png "$steam\appcache\librarycache\900001\library_600x900.jpg"
+          "`"libraryfolders`"`n{`n`t`"0`"`n`t{`n`t`t`"path`"`t`"$($steam.Replace('\', '\\'))`"`n`t}`n`t`"1`"`n`t{`n`t`t`"path`"`t`"$($library.Replace('\', '\\'))`"`n`t}`n}" | Set-Content "$steam\steamapps\libraryfolders.vdf"
+          # Steam's own installer opens its folder to every user in the same way.
+          icacls $steam /grant '*S-1-5-32-545:(OI)(CI)F' /T /Q
+          New-Item HKCU:\Software\Valve\Steam -Force | Out-Null
+          Set-ItemProperty HKCU:\Software\Valve\Steam SteamPath $steam.ToLower().Replace('\', '/')
+          Add-Type -Namespace Win -Name Token -MemberDefinition @'
+            [DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(System.IntPtr p, uint a, out System.IntPtr t);
+            [DllImport("advapi32.dll", SetLastError = true)] public static extern bool GetTokenInformation(System.IntPtr t, int c, byte[] b, int n, out int r);
+          '@
+          # The last number of the integrity level: 8192 for an ordinary program, 12288 for an administrator's.
+          function Get-Level($process) {
+            $token = [IntPtr]::Zero; $size = 0; $data = [byte[]]::new(128)
+            if (-not [Win.Token]::OpenProcessToken($process.Handle, 8, [ref]$token)) { return }
+            if ([Win.Token]::GetTokenInformation($token, 25, $data, 128, [ref]$size)) { [BitConverter]::ToInt32($data, $size - 4) }
+          }
+          @"
+          @echo off
+          cd /d "$PWD"
+          set "SMOKE_STEAM=$steam;$library"
+          "$((Get-Command node).Source)" tests\smoke.mjs "$env:LOCALAPPDATA\Microsoft\WindowsApps\gameslim.exe" shots\steam > "$PWD\steam.log" 2>&1
+          echo %errorlevel% > "$PWD\steam.code"
+          "@ | Set-Content steam.cmd
+          Get-Process gameslim -ErrorAction Ignore | Stop-Process -Force
+          runas /trustlevel:0x20000 "cmd /c $PWD\steam.cmd"
+          $level = $null
+          for ($i = 0; $i -lt 300 -and -not (Test-Path steam.code); $i++) {
+            if (-not $level) { $app = Get-Process gameslim -ErrorAction Ignore | Select-Object -First 1; if ($app) { $level = Get-Level $app; $path = $app.Path } }
+            Start-Sleep -Milliseconds 300
+          }
+          Get-Content steam.log -ErrorAction Ignore
+          "Integrity level $level, ran from $path"
+          if (-not (Test-Path steam.code) -or (Get-Content steam.code).Trim() -ne '0') { throw 'the test failed' }
+          if ($level -ne 8192) { throw 'the app had administrator rights' }
+          if ($path -notlike '*\WindowsApps\fifth-page.GameSlim_*') { throw 'the app did not run from the package' }
+      - name: Settings leave together with the app
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Get-AppxPackage fifth-page.GameSlim
+          $data = "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)"
+          Get-ChildItem $data, $env:APPDATA -Recurse -Filter gameslim.json -ErrorAction Ignore | ForEach-Object FullName
+          if (-not (Get-ChildItem $data -Recurse -Filter gameslim.json)) { throw 'the settings are not in the package folder' }
+          Remove-AppxPackage $package
+          if (Get-ChildItem $data, $env:APPDATA -Recurse -Filter gameslim.json -ErrorAction Ignore) { throw 'the settings stayed' }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: store-screenshots, path: shots, if-no-files-found: ignore }
