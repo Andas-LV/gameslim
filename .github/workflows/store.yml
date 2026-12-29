@@ -28,14 +28,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Copy-Item GameSlim.msix signed.msix
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GameSlim Test' -CertStoreLocation Cert:\CurrentUser\My
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=720048DC-B17E-4000-ABD4-C8ABC82FBF3D' -CertStoreLocation Cert:\CurrentUser\My
           Export-Certificate -Cert $cert -FilePath test.cer | Out-Null
           Import-Certificate -FilePath test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
           & $tool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint signed.msix
           if ($LASTEXITCODE) { throw 'signing failed' }
           Add-AppxPackage signed.msix
-          Get-AppxPackage GameSlim.Test | Format-List Name, Version, SignatureKind, InstallLocation, Status
+          Get-AppxPackage fifth-page.GameSlim | Format-List Name, Version, SignatureKind, InstallLocation, Status
       - name: Check, compress and restore from inside the package
         run: |
           $ErrorActionPreference = 'Stop'
@@ -51,7 +51,7 @@ jobs:
           }
           "The app ran from: $path"
           if ($test.ExitCode) { throw 'the test failed' }
-          if ($path -notlike '*\WindowsApps\GameSlim.Test_*') { throw 'the app did not run from the package' }
+          if ($path -notlike '*\WindowsApps\fifth-page.GameSlim_*') { throw 'the app did not run from the package' }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: store-screenshots, path: shots, if-no-files-found: ignore }

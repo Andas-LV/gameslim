@@ -1,11 +1,11 @@
 # Puts the built app into an unsigned package for the Microsoft Store, which signs it itself.
-# The name and the publisher have to be the ones shown in Partner Center; the defaults are only for tests.
+# The name and the publisher are the ones that Partner Center gave the app (Product identity).
 param(
   [Parameter(Mandatory)] [string] $Exe,
   [Parameter(Mandatory)] [string] $Out,
-  [string] $Name = 'GameSlim.Test',
-  [string] $Publisher = 'CN=GameSlim Test',
-  [string] $PublisherName = 'Andas-LV'
+  [string] $Name = 'fifth-page.GameSlim',
+  [string] $Publisher = 'CN=720048DC-B17E-4000-ABD4-C8ABC82FBF3D',
+  [string] $PublisherName = 'fifth-page'
 )
 $ErrorActionPreference = 'Stop'
 $tauri = Split-Path $PSScriptRoot
